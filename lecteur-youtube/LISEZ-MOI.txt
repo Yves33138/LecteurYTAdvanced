@@ -1,0 +1,37 @@
+# Lecteur YouTube avec bibliothèque partagée Netlify
+
+## Contenu
+- `public/index.html` : lecteur YouTube et interface de bibliothèque.
+- `netlify/functions/sequences.mjs` : API de lecture/écriture.
+- `package.json` : dépendance Netlify Blobs.
+- `netlify.toml` : configuration Netlify.
+
+## Sécurité et fonctionnement
+- La consultation de la bibliothèque est publique (GET).
+- L'ajout/suppression est protégé par le code serveur `BIBLIOTHEQUE_CODE` (PUT).
+- Ne mettez jamais ce code dans le code HTML ni dans le dépôt Git.
+- Le visiteur qui connaît l'adresse du site peut consulter les séquences.
+- La personne qui connaît aussi le code peut les modifier.
+
+## Déploiement recommandé
+1. Créez un dépôt GitHub privé et téléversez tout le contenu de ce dossier en conservant l'arborescence.
+2. Dans Netlify, reliez le site existant à ce dépôt (Project configuration > Developer settings > Continuous deployment > Repository).
+3. Dans les variables d'environnement Netlify, ajoutez `BIBLIOTHEQUE_CODE` avec un code long, unique et difficile à deviner.
+4. Redéployez le site.
+5. Ouvrez l'adresse Netlify. Le lecteur doit afficher la bibliothèque en ligne.
+6. Sur chaque appareil, saisissez le même code dans « Code personnel de modification », puis cliquez sur « Mémoriser sur cet appareil ».
+
+## Sauvegarder la bibliothèque
+Dans le lecteur, cliquez sur « Télécharger une sauvegarde ». Un fichier JSON est téléchargé sur l'appareil. Conservez-le dans un endroit sûr.
+
+## Récupérer les anciennes séquences
+Sur l'appareil/navigateur qui contient l'ancien lecteur et ses données :
+1. Ouvrez le nouveau site avec la même adresse Netlify que l'ancien.
+2. Saisissez le code de modification.
+3. Cliquez sur « Importer mes anciennes séquences locales ».
+4. Confirmez l'importation.
+
+L'importation lit la clé `mesSequencesYouTube` de l'ancien lecteur et ajoute les séquences manquantes à la bibliothèque distante. Elle ne supprime pas les données locales.
+
+## Important
+Netlify Blobs applique une règle « dernière écriture gagnante » pour une même clé. Évitez de modifier la bibliothèque simultanément depuis deux appareils. Exportez régulièrement une copie de vos séquences si elles deviennent importantes.
