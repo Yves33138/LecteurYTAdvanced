@@ -50,7 +50,9 @@ button:disabled { opacity: .55; cursor: wait; }
 #player iframe { width: 100%; height: 100%; }
 .ligne { margin: 12px 0; }
 #message { color: #245caa; font-weight: bold; }
-#sequences { width: 100%; padding: 9px; }
+#sequences, #categorie, #theme { width: 100%; padding: 9px; }
+.library-filter { margin: 12px 0; }
+.library-filter label { display: block; margin-bottom: 4px; }
 small { color: #666; }
 .cloud-status {
   padding: 10px 12px;
@@ -154,11 +156,20 @@ small { color: #666; }
     <button class="secondary" onclick="migrerAnciennesSequences()">Importer mes anciennes séquences locales</button>
   </div>
 
+  <div class="library-filter">
+    <label for="categorie">1. Catégorie</label>
+    <select id="categorie" onchange="changerCategorie()"></select>
+  </div>
+  <div class="library-filter">
+    <label for="theme">2. Thème</label>
+    <select id="theme" onchange="afficherListeSequences()"></select>
+  </div>
   <div class="ligne">
-    <label>Mes séquences partagées :</label><br>
+    <label for="sequences">3. Séquences du thème</label><br>
     <select id="sequences" size="7" onchange="selectionnerSequence()"></select>
   </div>
   <button onclick="lireSequence()">Lire la séquence</button>
+  <button class="secondary" onclick="reclasserSequence()">Modifier catégorie / thème</button>
   <button class="danger" onclick="supprimerSequence()">Supprimer</button>
   <p class="note">Les séquences sont stockées sur Netlify Blobs. L'importation locale permet de récupérer les séquences présentes dans l'ancien lecteur sur cet appareil.</p>
 </div>
@@ -396,7 +407,80 @@ async function sauvegarder() {
     listeSequences.length + " séquence(s).";
 }
 
-// Enregistrer une nouvelle séquence
+// Normaliser les anciennes séquences qui n'avaient pas encore de classement.
+function normaliserSequence(s) {
+  return {
+    ...s,
+    categorie: (typeof s.categorie === "string" && s.categorie.trim()) ? s.categorie.trim() : "À classer",
+    theme: (typeof s.theme === "string" && s.theme.trim()) ? s.theme.trim() : "À classer"
+  };
+}
+
+function valeursUniques(valeurs) {
+  return [...new Set(valeurs.filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, "fr", { sensitivity: "base" })
+  );
+}
+
+function remplirSelect(select, valeurs, valeurChoisie) {
+  select.innerHTML = "";
+  valeurs.forEach(valeur => {
+    const option = document.createElement("option");
+    option.value = valeur;
+    option.textContent = valeur;
+    select.appendChild(option);
+  });
+  if (valeurs.includes(valeurChoisie)) select.value = valeurChoisie;
+}
+
+function changerCategorie(themeSouhaite) {
+  const categorie = $("categorie").value;
+  const themes = valeursUniques(listeSequences
+    .filter(s => s.categorie === categorie)
+    .map(s => s.theme));
+  remplirSelect($("theme"), themes, themeSouhaite || themes[0]);
+  afficherListeSequences();
+}
+
+function afficherSequences(categorieSouhaitee, themeSouhaite, sequenceIndex) {
+  listeSequences = listeSequences.map(normaliserSequence);
+  const categories = valeursUniques(listeSequences.map(s => s.categorie));
+  remplirSelect($("categorie"), categories, categorieSouhaitee || $("categorie").value || categories[0]);
+  changerCategorie(themeSouhaite || $("theme").value);
+  if (sequenceIndex !== undefined) $("sequences").value = String(sequenceIndex);
+}
+
+function afficherListeSequences() {
+  const select = $("sequences");
+  const ancienneSelection = select.value;
+  select.innerHTML = "";
+  const categorie = $("categorie").value;
+  const theme = $("theme").value;
+  listeSequences.forEach((s, i) => {
+    if (s.categorie !== categorie || s.theme !== theme) return;
+    const option = document.createElement("option");
+    option.value = String(i);
+    option.textContent = s.nom + " (" + s.debut + " - " + s.fin + ")";
+    select.appendChild(option);
+  });
+  if ([...select.options].some(o => o.value === ancienneSelection)) {
+    select.value = ancienneSelection;
+  }
+}
+
+function demanderClassement(type, valeurs, valeurParDefaut) {
+  const existantes = valeurs.length ? "\nExistants : " + valeurs.join(", ") : "";
+  const reponse = prompt(
+    type + " de cette séquence :" + existantes + "\n\nSaisissez un nom existant ou un nouveau nom :",
+    valeurParDefaut || valeurs[0] || ""
+  );
+  if (reponse === null) return null;
+  const valeur = reponse.trim();
+  if (!valeur) throw new Error("Le nom du " + type.toLowerCase() + " ne peut pas être vide.");
+  return valeur;
+}
+
+// Enregistrer une nouvelle séquence avec sa catégorie et son thème.
 async function ajouterSequence() {
   const id = extraireID($("url").value);
   if (!id) {
@@ -415,17 +499,29 @@ async function ajouterSequence() {
     if (nom === null) return;
     if (!nom.trim()) throw new Error("Le nom ne peut pas être vide.");
 
+    const categories = valeursUniques(listeSequences.map(s => normaliserSequence(s).categorie));
+    const categorie = demanderClassement("Catégorie", categories, $("categorie").value || "Tennis de table");
+    if (categorie === null) return;
+
+    const themes = valeursUniques(listeSequences
+      .filter(s => normaliserSequence(s).categorie === categorie)
+      .map(s => normaliserSequence(s).theme));
+    const theme = demanderClassement("Thème", themes, $("theme").value || "");
+    if (theme === null) return;
+
     const ancienneListe = [...listeSequences];
     listeSequences.push({
       nom: nom.trim(),
       id: id,
       debut: $("debut").value.trim(),
-      fin: $("fin").value.trim()
+      fin: $("fin").value.trim(),
+      categorie: categorie,
+      theme: theme
     });
 
     try {
       await sauvegarder();
-      afficherSequences();
+      afficherSequences(categorie, theme, listeSequences.length - 1);
     } catch(error) {
       listeSequences = ancienneListe;
       afficherSequences();
@@ -434,17 +530,6 @@ async function ajouterSequence() {
   } catch(e) {
     alert(e.message);
   }
-}
-
-function afficherSequences() {
-  const select = $("sequences");
-  select.innerHTML = "";
-  listeSequences.forEach((s, i) => {
-    const option = document.createElement("option");
-    option.value = i;
-    option.textContent = s.nom + " (" + s.debut + " - " + s.fin + ")";
-    select.appendChild(option);
-  });
 }
 
 function selectionnerSequence() {
@@ -460,19 +545,54 @@ function lireSequence() {
   lancer();
 }
 
+// Modifier le classement d'une séquence déjà enregistrée.
+async function reclasserSequence() {
+  const i = Number($("sequences").value);
+  const s = listeSequences[i];
+  if (!s) {
+    alert("Sélectionnez d'abord une séquence.");
+    return;
+  }
+  try {
+    const categories = valeursUniques(listeSequences.map(x => normaliserSequence(x).categorie));
+    const categorie = demanderClassement("Nouvelle catégorie", categories, s.categorie || "À classer");
+    if (categorie === null) return;
+    const themes = valeursUniques(listeSequences
+      .filter(x => normaliserSequence(x).categorie === categorie)
+      .map(x => normaliserSequence(x).theme));
+    const theme = demanderClassement("Nouveau thème", themes, s.theme || "À classer");
+    if (theme === null) return;
+
+    const ancienneListe = [...listeSequences];
+    listeSequences[i] = { ...s, categorie, theme };
+    try {
+      await sauvegarder();
+      afficherSequences(categorie, theme, i);
+    } catch(error) {
+      listeSequences = ancienneListe;
+      afficherSequences(s.categorie || "À classer", s.theme || "À classer", i);
+      throw error;
+    }
+  } catch(error) {
+    alert(error.message);
+  }
+}
+
 async function supprimerSequence() {
   const i = Number($("sequences").value);
   if (!listeSequences[i]) return;
   if (!confirm("Supprimer cette séquence de la bibliothèque partagée ?")) return;
 
   const ancienneListe = [...listeSequences];
+  const categorie = listeSequences[i].categorie || "À classer";
+  const theme = listeSequences[i].theme || "À classer";
   listeSequences.splice(i, 1);
   try {
     await sauvegarder();
-    afficherSequences();
+    afficherSequences(categorie, theme);
   } catch(e) {
     listeSequences = ancienneListe;
-    afficherSequences();
+    afficherSequences(categorie, theme, i);
     alert(e.message);
   }
 }
@@ -530,7 +650,9 @@ async function restaurerSauvegarde(event) {
         nom: s.nom.trim(),
         id: id,
         debut: debutTexte,
-        fin: finTexte
+        fin: finTexte,
+        categorie: (typeof s.categorie === "string" && s.categorie.trim()) ? s.categorie.trim() : "À classer",
+        theme: (typeof s.theme === "string" && s.theme.trim()) ? s.theme.trim() : "À classer"
       };
     });
 
@@ -580,7 +702,7 @@ async function migrerAnciennesSequences() {
     typeof s.fin === "string" &&
     typeof s.nom === "string" &&
     !existantes.has(cle(s))
-  );
+  ).map(s => normaliserSequence(s));
 
   if (ajouts.length === 0) {
     alert("Toutes les anciennes séquences sont déjà présentes dans la bibliothèque.");
