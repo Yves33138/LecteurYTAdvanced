@@ -70,6 +70,41 @@ small { color: #666; }
 }
 #writeKey { width: min(340px, 90%); }
 .note { font-size: .9em; color: #555; line-height: 1.45; }
+
+/* Fenêtre de reclassement */
+.dialog-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0,0,0,.48);
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.dialog-overlay.visible { display: flex; }
+.dialog-box {
+  width: min(460px, 100%);
+  background: white;
+  border-radius: 10px;
+  padding: 22px;
+  box-shadow: 0 8px 30px #0003;
+}
+.dialog-box h3 { margin-top: 0; color: #245caa; }
+.dialog-box label { display: block; margin: 14px 0 5px; }
+.dialog-box select, .dialog-box input {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+
 </style>
 </head>
 <body>
@@ -173,6 +208,31 @@ small { color: #666; }
   <button class="secondary" onclick="reclasserSequence()">Modifier catégorie / thème</button>
   <button class="danger" onclick="supprimerSequence()">Supprimer</button>
   <p class="note">Les séquences sont stockées sur Netlify Blobs. L'importation locale permet de récupérer les séquences présentes dans l'ancien lecteur sur cet appareil.</p>
+
+</div>
+
+<div id="classementDialog" class="dialog-overlay" role="dialog" aria-modal="true"
+     aria-labelledby="classementTitre">
+  <div class="dialog-box">
+    <h3 id="classementTitre">Modifier le classement</h3>
+
+    <label for="nouvelleCategorieSelect">Catégorie</label>
+    <select id="nouvelleCategorieSelect" onchange="actualiserThemesDialog()"></select>
+    <input id="nouvelleCategorieTexte" type="text"
+           placeholder="Nom de la nouvelle catégorie"
+           style="display:none; margin-top:8px;" oninput="actualiserThemesDialog()">
+
+    <label for="nouveauThemeSelect">Thème</label>
+    <select id="nouveauThemeSelect" onchange="afficherChampNouveauTheme()"></select>
+    <input id="nouveauThemeTexte" type="text"
+           placeholder="Nom du nouveau thème"
+           style="display:none; margin-top:8px;">
+
+    <div class="dialog-actions">
+      <button class="secondary" onclick="fermerDialogClassement()">Annuler</button>
+      <button onclick="validerReclassement()">Enregistrer</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -583,36 +643,112 @@ async function renommerSequence() {
   }
 }
 
-// Modifier le classement d'une séquence déjà enregistrée.
-async function reclasserSequence() {
+// Modifier le classement avec des listes déroulantes.
+let indexSequenceAReclasser = null;
+
+const OPTION_NOUVELLE_CATEGORIE = "__nouvelle_categorie__";
+const OPTION_NOUVEAU_THEME = "__nouveau_theme__";
+
+function reclasserSequence() {
   const i = Number($("sequences").value);
   const s = listeSequences[i];
   if (!s) {
     alert("Sélectionnez d'abord une séquence.");
     return;
   }
-  try {
-    const categories = valeursUniques(listeSequences.map(x => normaliserSequence(x).categorie));
-    const categorie = demanderClassement("Nouvelle catégorie", categories, s.categorie || "À classer");
-    if (categorie === null) return;
-    const themes = valeursUniques(listeSequences
-      .filter(x => normaliserSequence(x).categorie === categorie)
-      .map(x => normaliserSequence(x).theme));
-    const theme = demanderClassement("Nouveau thème", themes, s.theme || "À classer");
-    if (theme === null) return;
 
-    const ancienneListe = [...listeSequences];
-    listeSequences[i] = { ...s, categorie, theme };
-    try {
-      await sauvegarder();
-      afficherSequences(categorie, theme, i);
-    } catch(error) {
-      listeSequences = ancienneListe;
-      afficherSequences(s.categorie || "À classer", s.theme || "À classer", i);
-      throw error;
-    }
+  indexSequenceAReclasser = i;
+  const categories = valeursUniques(
+    listeSequences.map(x => normaliserSequence(x).categorie)
+  );
+
+  remplirSelect($("nouvelleCategorieSelect"),
+    [...categories, OPTION_NOUVELLE_CATEGORIE],
+    s.categorie || categories[0]);
+
+  $("nouvelleCategorieTexte").value = "";
+  $("nouveauThemeTexte").value = "";
+  $("nouvelleCategorieTexte").style.display = "none";
+  $("nouveauThemeTexte").style.display = "none";
+
+  actualiserThemesDialog(s.theme || "À classer");
+  $("classementDialog").classList.add("visible");
+}
+
+function actualiserThemesDialog(themeSouhaite) {
+  const categorieChoisie = $("nouvelleCategorieSelect").value;
+  const champNouvelleCategorie =
+    categorieChoisie === OPTION_NOUVELLE_CATEGORIE;
+
+  $("nouvelleCategorieTexte").style.display =
+    champNouvelleCategorie ? "block" : "none";
+
+  const categorie = champNouvelleCategorie
+    ? $("nouvelleCategorieTexte").value.trim()
+    : categorieChoisie;
+
+  const themes = valeursUniques(listeSequences
+    .filter(x => normaliserSequence(x).categorie === categorie)
+    .map(x => normaliserSequence(x).theme));
+
+  remplirSelect($("nouveauThemeSelect"),
+    [...themes, OPTION_NOUVEAU_THEME],
+    themes.includes(themeSouhaite) ? themeSouhaite :
+      (themes[0] || OPTION_NOUVEAU_THEME));
+
+  afficherChampNouveauTheme();
+}
+
+function afficherChampNouveauTheme() {
+  $("nouveauThemeTexte").style.display =
+    $("nouveauThemeSelect").value === OPTION_NOUVEAU_THEME
+      ? "block" : "none";
+}
+
+function fermerDialogClassement() {
+  $("classementDialog").classList.remove("visible");
+  indexSequenceAReclasser = null;
+}
+
+async function validerReclassement() {
+  const i = indexSequenceAReclasser;
+  const s = listeSequences[i];
+  if (!s) {
+    fermerDialogClassement();
+    return;
+  }
+
+  let categorie = $("nouvelleCategorieSelect").value;
+  if (categorie === OPTION_NOUVELLE_CATEGORIE) {
+    categorie = $("nouvelleCategorieTexte").value.trim();
+  }
+  if (!categorie) {
+    alert("Saisissez un nom de catégorie.");
+    return;
+  }
+
+  let theme = $("nouveauThemeSelect").value;
+  if (theme === OPTION_NOUVEAU_THEME) {
+    theme = $("nouveauThemeTexte").value.trim();
+  }
+  if (!theme) {
+    alert("Saisissez un nom de thème.");
+    return;
+  }
+
+  const ancienneListe = [...listeSequences];
+  listeSequences[i] = { ...s, categorie, theme };
+
+  try {
+    await sauvegarder();
+    fermerDialogClassement();
+    afficherSequences(categorie, theme, i);
+    $("cloudStatus").textContent =
+      "Classement modifié et enregistré sur le serveur.";
   } catch(error) {
-    alert(error.message);
+    listeSequences = ancienneListe;
+    afficherSequences(s.categorie || "À classer", s.theme || "À classer", i);
+    alert("Modification impossible : " + error.message);
   }
 }
 
