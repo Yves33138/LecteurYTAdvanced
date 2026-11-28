@@ -1,7 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { timingSafeEqual } from "node:crypto";
 
-const store = getStore("bibliotheque-youtube");
 const KEY = "mes-sequences-v1";
 const MAX_ITEMS = 300;
 const MAX_BODY_BYTES = 100_000;
@@ -37,6 +36,9 @@ function sequenceValide(s) {
 
 export default async function handler(request) {
   try {
+    // Initialiser le store dans le contexte de la fonction Netlify.
+    const store = getStore("bibliotheque-youtube");
+
     if (request.method === "GET") {
       const data = await store.get(KEY, {
         type: "json",
