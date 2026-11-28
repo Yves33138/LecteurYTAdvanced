@@ -35,3 +35,5 @@ L'importation lit la clé `mesSequencesYouTube` de l'ancien lecteur et ajoute le
 
 ## Important
 Netlify Blobs applique une règle « dernière écriture gagnante » pour une même clé. Évitez de modifier la bibliothèque simultanément depuis deux appareils. Exportez régulièrement une copie de vos séquences si elles deviennent importantes.
+
+Mise à jour de la configuration Netifly - 28/11/2026
