@@ -169,6 +169,7 @@ small { color: #666; }
     <select id="sequences" size="7" onchange="selectionnerSequence()"></select>
   </div>
   <button onclick="lireSequence()">Lire la séquence</button>
+  <button class="secondary" onclick="renommerSequence()">Renommer la séquence</button>
   <button class="secondary" onclick="reclasserSequence()">Modifier catégorie / thème</button>
   <button class="danger" onclick="supprimerSequence()">Supprimer</button>
   <p class="note">Les séquences sont stockées sur Netlify Blobs. L'importation locale permet de récupérer les séquences présentes dans l'ancien lecteur sur cet appareil.</p>
@@ -543,6 +544,43 @@ function selectionnerSequence() {
 function lireSequence() {
   selectionnerSequence();
   lancer();
+}
+
+// Renommer une séquence sans modifier sa vidéo ni son classement.
+async function renommerSequence() {
+  const i = Number($("sequences").value);
+  const s = listeSequences[i];
+  if (!s) {
+    alert("Sélectionnez d'abord une séquence.");
+    return;
+  }
+
+  const nouveauNom = prompt("Nouveau nom de la séquence :", s.nom);
+  if (nouveauNom === null) return;
+  const nom = nouveauNom.trim();
+  if (!nom) {
+    alert("Le nom de la séquence ne peut pas être vide.");
+    return;
+  }
+  if (nom.length > 120) {
+    alert("Le nom ne peut pas dépasser 120 caractères.");
+    return;
+  }
+  if (nom === s.nom) return;
+
+  const ancienneListe = [...listeSequences];
+  const categorie = s.categorie || "À classer";
+  const theme = s.theme || "À classer";
+  listeSequences[i] = { ...s, nom };
+  try {
+    await sauvegarder();
+    afficherSequences(categorie, theme, i);
+    $("cloudStatus").textContent = "Séquence renommée et enregistrée sur le serveur.";
+  } catch (error) {
+    listeSequences = ancienneListe;
+    afficherSequences(categorie, theme, i);
+    alert("Renommage impossible : " + error.message);
+  }
 }
 
 // Modifier le classement d'une séquence déjà enregistrée.
