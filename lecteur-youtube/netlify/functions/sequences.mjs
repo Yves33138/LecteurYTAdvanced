@@ -1,3 +1,4 @@
+
 import { getStore } from "@netlify/blobs";
 import { timingSafeEqual } from "node:crypto";
 
@@ -31,12 +32,13 @@ function sequenceValide(s) {
     s.nom.length <= 120 &&
     typeof s.id === "string" && /^[A-Za-z0-9_-]{6,20}$/.test(s.id) &&
     typeof s.debut === "string" && s.debut.length <= 12 &&
-    typeof s.fin === "string" && s.fin.length <= 12;
+    typeof s.fin === "string" && s.fin.length <= 12 &&
+    (s.categorie === undefined || (typeof s.categorie === "string" && s.categorie.trim().length > 0 && s.categorie.length <= 80)) &&
+    (s.theme === undefined || (typeof s.theme === "string" && s.theme.trim().length > 0 && s.theme.length <= 80));
 }
 
 export default async function handler(request) {
   try {
-    // Initialiser le store dans le contexte de la fonction Netlify.
     const store = getStore("bibliotheque-youtube");
 
     if (request.method === "GET") {
