@@ -235,6 +235,35 @@ small { color: #666; }
   </div>
 </div>
 
+<div id="ajoutDialog" class="dialog-overlay" role="dialog" aria-modal="true"
+     aria-labelledby="ajoutTitre">
+  <div class="dialog-box">
+    <h3 id="ajoutTitre">Enregistrer une nouvelle séquence</h3>
+
+    <label for="nomNouvelleSequence">Nom de la séquence</label>
+    <input id="nomNouvelleSequence" type="text" maxlength="120"
+           placeholder="Nom de la séquence">
+
+    <label for="ajoutCategorieSelect">Catégorie</label>
+    <select id="ajoutCategorieSelect" onchange="actualiserThemesAjout()"></select>
+    <input id="ajoutCategorieTexte" type="text"
+           placeholder="Nom de la nouvelle catégorie"
+           style="display:none; margin-top:8px;"
+           oninput="actualiserThemesAjout()">
+
+    <label for="ajoutThemeSelect">Thème</label>
+    <select id="ajoutThemeSelect" onchange="afficherChampNouveauThemeAjout()"></select>
+    <input id="ajoutThemeTexte" type="text"
+           placeholder="Nom du nouveau thème"
+           style="display:none; margin-top:8px;">
+
+    <div class="dialog-actions">
+      <button class="secondary" onclick="fermerDialogAjout()">Annuler</button>
+      <button onclick="validerAjoutSequence()">Enregistrer</button>
+    </div>
+  </div>
+</div>
+
 <script>
 let player = null;
 let pret = false;
@@ -541,55 +570,135 @@ function demanderClassement(type, valeurs, valeurParDefaut) {
   return valeur;
 }
 
-// Enregistrer une nouvelle séquence avec sa catégorie et son thème.
-async function ajouterSequence() {
+// Enregistrer une nouvelle séquence avec des listes déroulantes.
+let donneesNouvelleSequence = null;
+
+const OPTION_NOUVELLE_CATEGORIE_AJOUT = "__nouvelle_categorie_ajout__";
+const OPTION_NOUVEAU_THEME_AJOUT = "__nouveau_theme_ajout__";
+
+function ajouterSequence() {
   const id = extraireID($("url").value);
   if (!id) {
     alert("Saisissez une adresse YouTube valide.");
     return;
   }
+
+  let d, f;
   try {
-    const d = secondes($("debut").value);
-    const f = secondes($("fin").value);
-    if (f <= d) throw new Error("Fin incorrecte.");
+    d = secondes($("debut").value);
+    f = secondes($("fin").value);
+    if (f <= d) throw new Error("La fin doit être après le début.");
+  } catch(error) {
+    alert(error.message);
+    return;
+  }
 
-    const nom = prompt(
-      "Nom de cette séquence :",
-      "Séquence " + (listeSequences.length + 1)
-    );
-    if (nom === null) return;
-    if (!nom.trim()) throw new Error("Le nom ne peut pas être vide.");
+  donneesNouvelleSequence = {
+    id: id,
+    debut: $("debut").value.trim(),
+    fin: $("fin").value.trim()
+  };
 
-    const categories = valeursUniques(listeSequences.map(s => normaliserSequence(s).categorie));
-    const categorie = demanderClassement("Catégorie", categories, $("categorie").value || "Tennis de table");
-    if (categorie === null) return;
+  $("nomNouvelleSequence").value = "Séquence " + (listeSequences.length + 1);
 
-    const themes = valeursUniques(listeSequences
-      .filter(s => normaliserSequence(s).categorie === categorie)
-      .map(s => normaliserSequence(s).theme));
-    const theme = demanderClassement("Thème", themes, $("theme").value || "");
-    if (theme === null) return;
+  const categories = valeursUniques(
+    listeSequences.map(s => normaliserSequence(s).categorie)
+  );
+  remplirSelect($("ajoutCategorieSelect"),
+    [...categories, OPTION_NOUVELLE_CATEGORIE_AJOUT],
+    $("categorie").value || categories[0] || OPTION_NOUVELLE_CATEGORIE_AJOUT);
 
-    const ancienneListe = [...listeSequences];
-    listeSequences.push({
-      nom: nom.trim(),
-      id: id,
-      debut: $("debut").value.trim(),
-      fin: $("fin").value.trim(),
-      categorie: categorie,
-      theme: theme
-    });
+  $("ajoutCategorieTexte").value = "";
+  $("ajoutThemeTexte").value = "";
+  $("ajoutCategorieTexte").style.display = "none";
+  $("ajoutThemeTexte").style.display = "none";
 
-    try {
-      await sauvegarder();
-      afficherSequences(categorie, theme, listeSequences.length - 1);
-    } catch(error) {
-      listeSequences = ancienneListe;
-      afficherSequences();
-      throw error;
-    }
-  } catch(e) {
-    alert(e.message);
+  actualiserThemesAjout($("theme").value);
+  $("ajoutDialog").classList.add("visible");
+  $("nomNouvelleSequence").focus();
+}
+
+function actualiserThemesAjout(themeSouhaite) {
+  const choixCategorie = $("ajoutCategorieSelect").value;
+  const nouvelleCategorie = choixCategorie === OPTION_NOUVELLE_CATEGORIE_AJOUT;
+
+  $("ajoutCategorieTexte").style.display = nouvelleCategorie ? "block" : "none";
+
+  const categorie = nouvelleCategorie
+    ? $("ajoutCategorieTexte").value.trim()
+    : choixCategorie;
+
+  const themes = valeursUniques(listeSequences
+    .filter(s => normaliserSequence(s).categorie === categorie)
+    .map(s => normaliserSequence(s).theme));
+
+  remplirSelect($("ajoutThemeSelect"),
+    [...themes, OPTION_NOUVEAU_THEME_AJOUT],
+    themes.includes(themeSouhaite) ? themeSouhaite :
+      (themes[0] || OPTION_NOUVEAU_THEME_AJOUT));
+
+  afficherChampNouveauThemeAjout();
+}
+
+function afficherChampNouveauThemeAjout() {
+  $("ajoutThemeTexte").style.display =
+    $("ajoutThemeSelect").value === OPTION_NOUVEAU_THEME_AJOUT
+      ? "block" : "none";
+}
+
+function fermerDialogAjout() {
+  $("ajoutDialog").classList.remove("visible");
+  donneesNouvelleSequence = null;
+}
+
+async function validerAjoutSequence() {
+  if (!donneesNouvelleSequence) return;
+
+  const nom = $("nomNouvelleSequence").value.trim();
+  if (!nom) {
+    alert("Le nom de la séquence ne peut pas être vide.");
+    return;
+  }
+
+  let categorie = $("ajoutCategorieSelect").value;
+  if (categorie === OPTION_NOUVELLE_CATEGORIE_AJOUT) {
+    categorie = $("ajoutCategorieTexte").value.trim();
+  }
+  if (!categorie) {
+    alert("Saisissez un nom de catégorie.");
+    return;
+  }
+
+  let theme = $("ajoutThemeSelect").value;
+  if (theme === OPTION_NOUVEAU_THEME_AJOUT) {
+    theme = $("ajoutThemeTexte").value.trim();
+  }
+  if (!theme) {
+    alert("Saisissez un nom de thème.");
+    return;
+  }
+
+  const ancienneListe = [...listeSequences];
+  listeSequences.push({
+    nom: nom,
+    id: donneesNouvelleSequence.id,
+    debut: donneesNouvelleSequence.debut,
+    fin: donneesNouvelleSequence.fin,
+    categorie: categorie,
+    theme: theme
+  });
+
+  const nouvelIndex = listeSequences.length - 1;
+  try {
+    await sauvegarder();
+    fermerDialogAjout();
+    afficherSequences(categorie, theme, nouvelIndex);
+    $("cloudStatus").textContent =
+      "Nouvelle séquence enregistrée sur le serveur.";
+  } catch(error) {
+    listeSequences = ancienneListe;
+    afficherSequences();
+    alert("Enregistrement impossible : " + error.message);
   }
 }
 
