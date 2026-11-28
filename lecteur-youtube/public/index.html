@@ -148,6 +148,9 @@ small { color: #666; }
     <button onclick="ajouterSequence()">+ Enregistrer ce segment</button>
     <button class="secondary" onclick="chargerBibliotheque()">Actualiser la bibliothèque</button>
     <button class="secondary" onclick="telechargerSauvegarde()">Télécharger une sauvegarde</button>
+    <button class="secondary" onclick="document.getElementById('fichierSauvegarde').click()">Restaurer une sauvegarde JSON</button>
+    <input id="fichierSauvegarde" type="file" accept=".json,application/json"
+      style="display:none" onchange="restaurerSauvegarde(event)">
     <button class="secondary" onclick="migrerAnciennesSequences()">Importer mes anciennes séquences locales</button>
   </div>
 
@@ -488,6 +491,71 @@ function telechargerSauvegarde() {
   lien.click();
   lien.remove();
   URL.revokeObjectURL(url);
+}
+
+// Restaurer une sauvegarde JSON en remplaçant la bibliothèque en ligne
+async function restaurerSauvegarde(event) {
+  const fichier = event.target.files && event.target.files[0];
+  // Permet de sélectionner à nouveau le même fichier ensuite.
+  event.target.value = "";
+  if (!fichier) return;
+
+  try {
+    const contenu = await fichier.text();
+    const donnees = JSON.parse(contenu);
+
+    if (!Array.isArray(donnees))
+      throw new Error("Le fichier ne contient pas une bibliothèque au format attendu.");
+
+    const restaurees = donnees.map((s, i) => {
+      if (!s || typeof s !== "object" ||
+          typeof s.nom !== "string" ||
+          typeof s.id !== "string" ||
+          typeof s.debut !== "string" ||
+          typeof s.fin !== "string")
+        throw new Error("La séquence n°" + (i + 1) + " comporte des champs manquants ou incorrects.");
+
+      const id = s.id.trim();
+      if (!/^[a-zA-Z0-9_-]{11}$/.test(id))
+        throw new Error("L'identifiant YouTube de la séquence n°" + (i + 1) + " est invalide.");
+
+      const debutTexte = s.debut.trim();
+      const finTexte = s.fin.trim();
+      if (!s.nom.trim())
+        throw new Error("La séquence n°" + (i + 1) + " n'a pas de nom.");
+      if (secondes(finTexte) <= secondes(debutTexte))
+        throw new Error("La fin doit être après le début pour la séquence n°" + (i + 1) + ".");
+
+      return {
+        nom: s.nom.trim(),
+        id: id,
+        debut: debutTexte,
+        fin: finTexte
+      };
+    });
+
+    const confirmation = "Cette sauvegarde contient " + restaurees.length +
+      " séquence(s). Elle va REMPLACER toute la bibliothèque actuellement en ligne (" +
+      listeSequences.length + " séquence(s)).\n\nVoulez-vous continuer ?";
+    if (!confirm(confirmation)) return;
+
+    const ancienneListe = [...listeSequences];
+    listeSequences = restaurees;
+    afficherSequences();
+
+    try {
+      await sauvegarder();
+      $("cloudStatus").textContent =
+        "Restauration terminée : " + listeSequences.length + " séquence(s) en ligne.";
+      alert("Bibliothèque restaurée avec succès : " + listeSequences.length + " séquence(s).");
+    } catch(error) {
+      listeSequences = ancienneListe;
+      afficherSequences();
+      throw error;
+    }
+  } catch(error) {
+    alert("Restauration impossible : " + error.message);
+  }
 }
 
 // Import des séquences de l'ancien localStorage vers la bibliothèque distante
