@@ -206,6 +206,7 @@ small { color: #666; }
   <button onclick="lireSequence()">Lire la séquence</button>
   <button class="secondary" onclick="renommerSequence()">Renommer la séquence</button>
   <button class="secondary" onclick="reclasserSequence()">Modifier catégorie / thème</button>
+  <button class="secondary" onclick="ouvrirGestionClassements()">Gérer catégories / thèmes</button>
   <button class="danger" onclick="supprimerSequence()">Supprimer</button>
   <p class="note">Les séquences sont stockées sur Netlify Blobs. L'importation locale permet de récupérer les séquences présentes dans l'ancien lecteur sur cet appareil.</p>
 
@@ -261,6 +262,46 @@ small { color: #666; }
       <button class="secondary" onclick="fermerDialogAjout()">Annuler</button>
       <button onclick="validerAjoutSequence()">Enregistrer</button>
     </div>
+  </div>
+</div>
+
+<div id="gestionClassementsDialog" class="dialog-overlay" role="dialog" aria-modal="true"
+     aria-labelledby="gestionClassementsTitre">
+  <div class="dialog-box">
+    <h3 id="gestionClassementsTitre">Gérer les catégories et les thèmes</h3>
+
+    <label for="gestionCategorieSelect">Catégorie à gérer</label>
+    <select id="gestionCategorieSelect" onchange="actualiserGestionThemes()"></select>
+
+    <label for="renommerCategorieTexte">Renommer cette catégorie</label>
+    <input id="renommerCategorieTexte" type="text" maxlength="120"
+           placeholder="Nouveau nom de catégorie">
+    <div class="dialog-actions">
+      <button onclick="renommerCategorie()">Renommer la catégorie</button>
+    </div>
+
+    <hr style="border:0; border-top:1px solid #ddd; margin:18px 0;">
+
+    <label for="gestionThemeSelect">Thème à gérer</label>
+    <select id="gestionThemeSelect" onchange="actualiserCiblesSuppressionTheme()"></select>
+
+    <label for="renommerThemeTexte">Renommer ce thème</label>
+    <input id="renommerThemeTexte" type="text" maxlength="120"
+           placeholder="Nouveau nom de thème">
+    <div class="dialog-actions">
+      <button onclick="renommerTheme()">Renommer le thème</button>
+    </div>
+
+    <label for="cibleSuppressionTheme">En cas de suppression, transférer ses séquences vers</label>
+    <select id="cibleSuppressionTheme"></select>
+    <div class="dialog-actions">
+      <button class="danger" onclick="supprimerThemeAvecTransfert()">Supprimer le thème et transférer ses séquences</button>
+    </div>
+
+    <div class="dialog-actions">
+      <button class="secondary" onclick="fermerGestionClassements()">Fermer</button>
+    </div>
+    <p class="note">Les séquences ne sont jamais supprimées par ces opérations. Le renommage ou le transfert est enregistré dans la bibliothèque partagée.</p>
   </div>
 </div>
 
@@ -858,6 +899,151 @@ async function validerReclassement() {
     listeSequences = ancienneListe;
     afficherSequences(s.categorie || "À classer", s.theme || "À classer", i);
     alert("Modification impossible : " + error.message);
+  }
+}
+
+// Gestion des catégories et des thèmes.
+function ouvrirGestionClassements() {
+  const categories = valeursUniques(
+    listeSequences.map(s => normaliserSequence(s).categorie)
+  );
+  if (!categories.length) {
+    alert("La bibliothèque ne contient aucune catégorie.");
+    return;
+  }
+  remplirSelect($("gestionCategorieSelect"), categories, $("categorie").value || categories[0]);
+  $("renommerCategorieTexte").value = $("gestionCategorieSelect").value;
+  actualiserGestionThemes();
+  $("gestionClassementsDialog").classList.add("visible");
+}
+
+function fermerGestionClassements() {
+  $("gestionClassementsDialog").classList.remove("visible");
+}
+
+function actualiserGestionThemes() {
+  const categorie = $("gestionCategorieSelect").value;
+  const themes = valeursUniques(listeSequences
+    .filter(s => normaliserSequence(s).categorie === categorie)
+    .map(s => normaliserSequence(s).theme));
+  remplirSelect($("gestionThemeSelect"), themes, $("theme").value || themes[0]);
+  $("renommerCategorieTexte").value = categorie;
+  $("renommerThemeTexte").value = $("gestionThemeSelect").value || "";
+  actualiserCiblesSuppressionTheme();
+}
+
+function actualiserCiblesSuppressionTheme() {
+  const categorie = $("gestionCategorieSelect").value;
+  const theme = $("gestionThemeSelect").value;
+  const autresThemes = valeursUniques(listeSequences
+    .filter(s => normaliserSequence(s).categorie === categorie &&
+                 normaliserSequence(s).theme !== theme)
+    .map(s => normaliserSequence(s).theme));
+  if (!autresThemes.includes("À classer")) autresThemes.push("À classer");
+  remplirSelect($("cibleSuppressionTheme"), autresThemes, autresThemes[0]);
+}
+
+function nomExisteAutrement(valeurs, ancien, nouveau) {
+  return valeurs.some(v => v !== ancien &&
+    v.localeCompare(nouveau, "fr", { sensitivity: "base" }) === 0);
+}
+
+async function enregistrerGestionClassements(ancienneListe, categorie, theme) {
+  try {
+    await sauvegarder();
+    afficherSequences(categorie, theme);
+    ouvrirGestionClassements();
+  } catch(error) {
+    listeSequences = ancienneListe;
+    afficherSequences(categorie, theme);
+    alert("Modification impossible : " + error.message);
+  }
+}
+
+async function renommerCategorie() {
+  const ancienneCategorie = $("gestionCategorieSelect").value;
+  const nouveauNom = $("renommerCategorieTexte").value.trim();
+  if (!ancienneCategorie || !nouveauNom) {
+    alert("Saisissez le nouveau nom de la catégorie.");
+    return;
+  }
+  const categories = valeursUniques(listeSequences.map(s => normaliserSequence(s).categorie));
+  if (nomExisteAutrement(categories, ancienneCategorie, nouveauNom)) {
+    alert("Une catégorie portant ce nom existe déjà.");
+    return;
+  }
+  if (nouveauNom === ancienneCategorie) return;
+
+  const ancienneListe = [...listeSequences];
+  listeSequences = listeSequences.map(s =>
+    normaliserSequence(s).categorie === ancienneCategorie
+      ? { ...s, categorie: nouveauNom } : s
+  );
+  await enregistrerGestionClassements(ancienneListe, nouveauNom, $("theme").value);
+}
+
+async function renommerTheme() {
+  const categorie = $("gestionCategorieSelect").value;
+  const ancienTheme = $("gestionThemeSelect").value;
+  const nouveauNom = $("renommerThemeTexte").value.trim();
+  if (!ancienTheme || !nouveauNom) {
+    alert("Saisissez le nouveau nom du thème.");
+    return;
+  }
+  const themes = valeursUniques(listeSequences
+    .filter(s => normaliserSequence(s).categorie === categorie)
+    .map(s => normaliserSequence(s).theme));
+  if (nomExisteAutrement(themes, ancienTheme, nouveauNom)) {
+    alert("Un thème portant ce nom existe déjà dans cette catégorie.");
+    return;
+  }
+  if (nouveauNom === ancienTheme) return;
+
+  const ancienneListe = [...listeSequences];
+  listeSequences = listeSequences.map(s =>
+    normaliserSequence(s).categorie === categorie &&
+    normaliserSequence(s).theme === ancienTheme
+      ? { ...s, theme: nouveauNom } : s
+  );
+  await enregistrerGestionClassements(ancienneListe, categorie, nouveauNom);
+}
+
+async function supprimerThemeAvecTransfert() {
+  const categorie = $("gestionCategorieSelect").value;
+  const theme = $("gestionThemeSelect").value;
+  const cible = $("cibleSuppressionTheme").value;
+  if (!categorie || !theme) {
+    alert("Sélectionnez un thème à supprimer.");
+    return;
+  }
+  if (!cible || cible === theme) {
+    alert("Choisissez un autre thème de destination.");
+    return;
+  }
+
+  const nombre = listeSequences.filter(s =>
+    normaliserSequence(s).categorie === categorie &&
+    normaliserSequence(s).theme === theme
+  ).length;
+
+  if (!confirm("Supprimer le thème « " + theme + " » ?\n\n" +
+      nombre + " séquence(s) seront transférées vers « " + cible +
+      " ». Aucune séquence ne sera supprimée.")) return;
+
+  const ancienneListe = [...listeSequences];
+  listeSequences = listeSequences.map(s =>
+    normaliserSequence(s).categorie === categorie &&
+    normaliserSequence(s).theme === theme
+      ? { ...s, theme: cible } : s
+  );
+  try {
+    await sauvegarder();
+    afficherSequences(categorie, cible);
+    ouvrirGestionClassements();
+  } catch(error) {
+    listeSequences = ancienneListe;
+    afficherSequences(categorie, theme);
+    alert("Suppression impossible : " + error.message);
   }
 }
 
